@@ -1,0 +1,15 @@
+name: base
+chain_id: 8453
+block_time: 2s
+window: 300
+confirmations: 10
+finality:
+  strategy: tag
+traces:
+  method: debug_traceBlockByHash
+endpoints:
+  - name: alchemy
+    http: https://base-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}
+    ws: wss://base-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}
+    max_rps: 50
+    supports_traces: true

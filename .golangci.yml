@@ -1,0 +1,133 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - errname
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - gocognit
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - nilnil
+    - noctx
+    - nolintlint
+    - revive
+    - unconvert
+    - unparam
+    - usestdlibvars
+  settings:
+    depguard:
+      rules:
+        contracts-is-leaf:
+          files: ["**/contracts/**"]
+          deny:
+            - { pkg: crypto_index/scanner, desc: "contracts must not import services" }
+            - { pkg: crypto_index/processor, desc: "contracts must not import services" }
+            - { pkg: crypto_index/registry, desc: "contracts must not import services" }
+            - { pkg: crypto_index/history, desc: "contracts must not import services" }
+            - { pkg: crypto_index/balances, desc: "contracts must not import services" }
+        scanner-no-services:
+          files: ["**/scanner/**"]
+          deny:
+            - { pkg: crypto_index/processor, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/registry, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/history, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/balances, desc: "no service-to-service imports; use contracts + bus" }
+        processor-no-services:
+          files: ["**/processor/**"]
+          deny:
+            - { pkg: crypto_index/scanner, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/registry, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/history, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/balances, desc: "no service-to-service imports; use contracts + bus" }
+        registry-no-services:
+          files: ["**/registry/**"]
+          deny:
+            - { pkg: crypto_index/scanner, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/processor, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/history, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/balances, desc: "no service-to-service imports; use contracts + bus" }
+        history-no-services:
+          files: ["**/history/**"]
+          deny:
+            - { pkg: crypto_index/scanner, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/processor, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/registry, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/balances, desc: "no service-to-service imports; use contracts + bus" }
+        balances-no-services:
+          files: ["**/balances/**"]
+          deny:
+            - { pkg: crypto_index/scanner, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/processor, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/registry, desc: "no service-to-service imports; use contracts + bus" }
+            - { pkg: crypto_index/history, desc: "no service-to-service imports; use contracts + bus" }
+        banned-libraries:
+          files: ["$all"]
+          deny:
+            - { pkg: github.com/stretchr/testify, desc: "use stdlib testing" }
+            - { pkg: github.com/golang/mock, desc: "write hand-made fakes" }
+            - { pkg: go.uber.org/mock, desc: "write hand-made fakes" }
+            - { pkg: github.com/sirupsen/logrus, desc: "use log/slog" }
+            - { pkg: go.uber.org/zap, desc: "use log/slog" }
+            - { pkg: github.com/pkg/errors, desc: "use errors and fmt.Errorf with %w" }
+            - { pkg: io/ioutil, desc: "deprecated; use io and os" }
+    exhaustive:
+      default-signifies-exhaustive: false
+    forbidigo:
+      forbid:
+        - pattern: ^fmt\.Print
+          msg: use log/slog
+        - pattern: ^log\.(Print|Fatal|Panic)
+          msg: use log/slog and return errors
+        - pattern: ^print(ln)?$
+          msg: use log/slog
+    gocognit:
+      min-complexity: 20
+    gocritic:
+      enabled-tags: [diagnostic, style, performance]
+      disabled-checks: [hugeParam, unnamedResult, whyNoLint]
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: early-return
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: increment-decrement
+        - name: indent-error-flow
+        - name: package-comments
+        - name: receiver-naming
+        - name: redefines-builtin-id
+        - name: superfluous-else
+        - name: time-naming
+        - name: unexported-return
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+  exclusions:
+    presets: [std-error-handling]
+    rules:
+      - path: _test\.go
+        linters: [contextcheck, gosec, gocognit, unparam]
+
+formatters:
+  enable: [gofumpt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [crypto_index]

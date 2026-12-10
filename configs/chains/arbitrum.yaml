@@ -1,0 +1,15 @@
+name: arbitrum
+chain_id: 42161
+block_time: 250ms
+window: 240
+confirmations: 20
+finality:
+  strategy: tag
+traces:
+  method: debug_traceBlockByHash
+endpoints:
+  - name: alchemy
+    http: https://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}
+    ws: wss://arb-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}
+    max_rps: 50
+    supports_traces: true

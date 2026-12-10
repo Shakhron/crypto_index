@@ -1,0 +1,15 @@
+name: ethereum
+chain_id: 1
+block_time: 12s
+window: 96
+confirmations: 12
+finality:
+  strategy: tag
+traces:
+  method: debug_traceBlockByHash
+endpoints:
+  - name: alchemy
+    http: https://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}
+    ws: wss://eth-mainnet.g.alchemy.com/v2/${ALCHEMY_API_KEY}
+    max_rps: 50
+    supports_traces: true

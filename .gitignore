@@ -1,0 +1,86 @@
+# --- secrets / local env ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials.json
+secrets/
+**/secrets/
+
+# --- Go build / test ---
+/bin/
+/dist/
+/build/
+**/bin/
+**/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.prof
+*.pprof
+*.coverprofile
+coverage.html
+coverage.txt
+coverage/
+vendor/
+
+# module binaries often built as ./scanner/scanner etc.
+scanner/scanner
+processor/processor
+registry/registry
+history/history
+balances/balances
+
+# --- Go workspace local overrides (keep go.work + go.work.sum tracked) ---
+go.work.local
+
+# --- tooling / local ---
+.tmp/
+tmp/
+tmp/**
+*.log
+*.swp
+*~
+.cache/
+.task/
+.air.toml
+tmp/air/
+
+# --- Docker / compose local ---
+docker-compose.override.yml
+deploy/docker-compose.override.yml
+**/volumes/
+.postgres-data/
+.redis-data/
+.redpanda-data/
+
+# --- local docs (publish later when the project is mature) ---
+/docs/
+
+# --- IDE / editors / Cursor ---
+.idea/
+.vscode/
+*.code-workspace
+*.iml
+.fleet/
+.cursor/
+
+# --- OS ---
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+
+# --- misc ---
+*.bak
+*.orig
+*.rej
+.direnv/
+.venv/
+venv/

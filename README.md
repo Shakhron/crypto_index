@@ -79,5 +79,6 @@ docker compose -f deploy/docker-compose.yml up -d
 - `contracts/event` — JSON-схема v1: блоки, mempool, subscriptions
 - `scanner/internal/canonical` — скользящее окно и детекция reorg
 - `scanner/internal/chain` — загрузка/валидация конфигов сетей
+- `scanner/internal/rpc` — пул JSON-RPC: failover, RPS limit, routing traces
 - `configs/chains/` — ethereum, base, bsc, arbitrum, polygon
 - `deploy/docker-compose.yml`

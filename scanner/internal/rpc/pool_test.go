@@ -1,8 +1,11 @@
 package rpc
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -70,6 +73,28 @@ func TestPool(t *testing.T) {
 		}
 		if first.calls.Load() != 1 || second.calls.Load() != 1 {
 			t.Fatalf("calls first=%d second=%d", first.calls.Load(), second.calls.Load())
+		}
+	})
+
+	t.Run("should log endpoint failover", func(t *testing.T) {
+		first := &fakeCaller{name: "a", err: errors.New("timeout")}
+		second := &fakeCaller{name: "b"}
+		pool, err := NewPool([]Endpoint{{
+			Name: "a", Caller: first, MaxRPS: 100,
+		}, {
+			Name: "b", Caller: second, MaxRPS: 100,
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var logs bytes.Buffer
+		pool.SetLogger(slog.New(slog.NewJSONHandler(&logs, nil)))
+		if err := pool.Call(ctx, nil, "eth_blockNumber"); err != nil {
+			t.Fatal(err)
+		}
+		got := logs.String()
+		if !strings.Contains(got, `"msg":"rpc endpoint failed"`) || !strings.Contains(got, `"endpoint":"a"`) {
+			t.Fatalf("logs %s", got)
 		}
 	})
 

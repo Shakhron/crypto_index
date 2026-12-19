@@ -1,8 +1,11 @@
 package head
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +78,25 @@ func TestTracker(t *testing.T) {
 
 		if poller.LastHeight() != 11 {
 			t.Fatalf("expected poll fallback to reach 11, last=%d refs=%#v", poller.LastHeight(), handler.snapshot())
+		}
+	})
+
+	t.Run("should log polling fallback when subscribe fails", func(t *testing.T) {
+		tip := newFakeTip()
+		tip.setChain(10, 11)
+		handler := &recordingHandler{}
+		poller := NewPoller(tip, handler, Options{Interval: 20 * time.Millisecond, StartHeight: 10})
+		tracker := NewTracker(poller, &fakeSubscriber{err: errors.New("ws down")})
+		var logs bytes.Buffer
+		tracker.SetLogger(slog.New(slog.NewJSONHandler(&logs, nil)))
+
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		_ = tracker.Run(ctx)
+
+		got := logs.String()
+		if !strings.Contains(got, "polling fallback") || !strings.Contains(got, "ws down") {
+			t.Fatalf("logs %s", got)
 		}
 	})
 }

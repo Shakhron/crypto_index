@@ -137,6 +137,46 @@ func TestClient(t *testing.T) {
 		}
 	})
 
+	t.Run("should lookup pending transaction by hash", func(t *testing.T) {
+		txHash := common.HexToHash("0x2222222222222222222222222222222222222222222222222222222222222222")
+		txJSON := mustJSON(t, map[string]any{
+			"hash":     txHash.Hex(),
+			"from":     "0x0000000000000000000000000000000000000001",
+			"to":       "0x0000000000000000000000000000000000000002",
+			"value":    "0x3e8",
+			"nonce":    "0x7",
+			"gas":      "0x5208",
+			"gasPrice": "0x2",
+			"input":    "0x",
+			"type":     "0x0",
+		})
+		caller := &scriptCaller{byMethod: map[string]json.RawMessage{
+			"eth_getTransactionByHash": txJSON,
+		}}
+		client := newTestClient(t, caller)
+		tx, err := client.TransactionByHash(ctx, txHash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tx.Hash != txHash || tx.Nonce != 7 || tx.Value.String() != "1000" || tx.To == nil {
+			t.Fatalf("tx %+v", tx)
+		}
+		if caller.calls[0] != "eth_getTransactionByHash" {
+			t.Fatalf("method %s", caller.calls[0])
+		}
+	})
+
+	t.Run("should return ErrNotFound when pending transaction is null", func(t *testing.T) {
+		caller := &scriptCaller{byMethod: map[string]json.RawMessage{
+			"eth_getTransactionByHash": json.RawMessage(`null`),
+		}}
+		client := newTestClient(t, caller)
+		_, err := client.TransactionByHash(ctx, blockHash)
+		if !errors.Is(err, ErrNotFound) {
+			t.Fatalf("expected ErrNotFound, got %v", err)
+		}
+	})
+
 	t.Run("should fetch receipts by block hash", func(t *testing.T) {
 		receiptsJSON := mustJSON(t, []map[string]any{{
 			"transactionHash":   common.HexToHash("0x2222222222222222222222222222222222222222222222222222222222222222").Hex(),

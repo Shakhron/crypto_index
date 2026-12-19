@@ -26,6 +26,9 @@ func TestFromEnv(t *testing.T) {
 		if cfg.WindowPath != "var/scanner-window.json" || cfg.MetricsAddr != ":9090" {
 			t.Fatalf("defaults window=%q metrics=%q", cfg.WindowPath, cfg.MetricsAddr)
 		}
+		if cfg.LogLevel != "info" {
+			t.Fatalf("log level %q", cfg.LogLevel)
+		}
 	})
 
 	t.Run("should load optional window path and metrics addr", func(t *testing.T) {
@@ -40,6 +43,20 @@ func TestFromEnv(t *testing.T) {
 		}
 		if cfg.WindowPath != "/tmp/window.json" || cfg.MetricsAddr != "127.0.0.1:9100" {
 			t.Fatalf("cfg %+v", cfg)
+		}
+	})
+
+	t.Run("should load optional log level", func(t *testing.T) {
+		t.Setenv("CHAIN_CONFIG", "configs/chains/ethereum.yaml")
+		t.Setenv("KAFKA_BROKERS", "127.0.0.1:19092")
+		t.Setenv("LOG_LEVEL", "debug")
+
+		cfg, err := FromEnv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.LogLevel != "debug" {
+			t.Fatalf("log level %q", cfg.LogLevel)
 		}
 	})
 

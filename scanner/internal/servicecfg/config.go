@@ -20,6 +20,8 @@ type Config struct {
 	WindowPath string
 	// MetricsAddr is the Prometheus listen address.
 	MetricsAddr string
+	// LogLevel is the slog level name: debug, info, warn, or error.
+	LogLevel string
 }
 
 // FromEnv reads CHAIN_CONFIG, KAFKA_BROKERS and optional START_HEIGHT.
@@ -52,12 +54,22 @@ func FromEnv() (Config, error) {
 	if metricsAddr == "" {
 		metricsAddr = ":9090"
 	}
+	logLevel := strings.ToLower(strings.TrimSpace(os.Getenv("LOG_LEVEL")))
+	if logLevel == "" {
+		logLevel = "info"
+	}
+	switch logLevel {
+	case "debug", "info", "warn", "error":
+	default:
+		return Config{}, fmt.Errorf("servicecfg: LOG_LEVEL must be debug, info, warn, or error")
+	}
 	return Config{
 		ChainConfigPath: path,
 		KafkaBrokers:    brokers,
 		StartHeight:     startHeight,
 		WindowPath:      windowPath,
 		MetricsAddr:     metricsAddr,
+		LogLevel:        logLevel,
 	}, nil
 }
 

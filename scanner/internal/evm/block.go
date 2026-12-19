@@ -30,6 +30,22 @@ type Transaction struct {
 	Index uint64
 }
 
+// PendingTx is a mempool transaction looked up by hash.
+type PendingTx struct {
+	Hash                 common.Hash
+	From                 common.Address
+	To                   *common.Address
+	Value                *big.Int
+	Nonce                uint64
+	Gas                  uint64
+	GasPrice             *big.Int
+	MaxFeePerGas         *big.Int
+	MaxPriorityFeePerGas *big.Int
+	Input                []byte
+	Type                 uint8
+	BlockHash            *common.Hash
+}
+
 type rpcBlock struct {
 	Hash         common.Hash         `json:"hash"`
 	ParentHash   common.Hash         `json:"parentHash"`

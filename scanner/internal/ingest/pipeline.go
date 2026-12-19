@@ -4,6 +4,7 @@ package ingest
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -46,6 +47,15 @@ type Pipeline struct {
 	finalized map[common.Hash]struct{}
 	now       func() time.Time
 	metrics   ReorgObserver
+	inclusion InclusionSink
+	logger    *slog.Logger
+}
+
+// InclusionSink receives transaction hashes from a newly published block.
+//
+// Implementations must not stall canonical block handling.
+type InclusionSink interface {
+	ObserveIncluded(ctx context.Context, hashes []common.Hash)
 }
 
 // ReorgObserver records a detected reorganization.
@@ -56,6 +66,16 @@ type ReorgObserver interface {
 // SetMetrics attaches an optional reorg observer.
 func (p *Pipeline) SetMetrics(metrics ReorgObserver) {
 	p.metrics = metrics
+}
+
+// SetInclusion attaches an optional mempool inclusion sink.
+func (p *Pipeline) SetInclusion(sink InclusionSink) {
+	p.inclusion = sink
+}
+
+// SetLogger attaches structured ingest logging.
+func (p *Pipeline) SetLogger(logger *slog.Logger) {
+	p.logger = logger
 }
 
 // NewPipeline wires a tip ingest pipeline for cfg.
@@ -128,6 +148,7 @@ func (p *Pipeline) Restore(state persist.State) error {
 func (p *Pipeline) HandleHead(ctx context.Context, ref canonical.BlockRef) error {
 	update, err := p.follower.Apply(ctx, ref)
 	if err != nil {
+		p.logError("canonical apply failed", err, "height", ref.Number, "hash", ref.Hash.Hex())
 		return err
 	}
 	if update.IsEmpty() {
@@ -135,6 +156,9 @@ func (p *Pipeline) HandleHead(ctx context.Context, ref canonical.BlockRef) error
 	}
 	if p.metrics != nil && len(update.Reverted) > 0 {
 		p.metrics.ObserveReorg(len(update.Reverted))
+	}
+	if len(update.Reverted) > 0 {
+		p.logInfo("reorg detected", "depth", len(update.Reverted), "height", ref.Number, "hash", ref.Hash.Hex())
 	}
 	for _, reverted := range update.Reverted {
 		delete(p.confirmed, reverted.Hash)
@@ -144,37 +168,59 @@ func (p *Pipeline) HandleHead(ctx context.Context, ref canonical.BlockRef) error
 			Height:   reverted.Number,
 			ID:       reverted.Hash.Hex(),
 		}); err != nil {
+			p.logError("publish block_reverted failed", err, "height", reverted.Number, "hash", reverted.Hash.Hex())
 			return err
 		}
+		p.logInfo("block reverted", "height", reverted.Number, "hash", reverted.Hash.Hex())
 	}
 	for _, added := range update.Added {
-		msg, err := p.buildAdded(ctx, added)
+		msg, hashes, err := p.buildAdded(ctx, added)
 		if err != nil {
+			p.logError("build block_added failed", err, "height", added.Number, "hash", added.Hash.Hex())
 			return err
 		}
 		if err := p.publish(ctx, msg); err != nil {
+			p.logError("publish block_added failed", err, "height", added.Number, "hash", added.Hash.Hex())
 			return err
+		}
+		p.logInfo("block added", "height", added.Number, "hash", added.Hash.Hex(), "txs", len(hashes))
+		if p.inclusion != nil {
+			p.inclusion.ObserveIncluded(ctx, hashes)
 		}
 	}
 	return p.publishProgress(ctx)
 }
 
-func (p *Pipeline) buildAdded(ctx context.Context, ref canonical.BlockRef) (event.BlockAdded, error) {
+func (p *Pipeline) buildAdded(ctx context.Context, ref canonical.BlockRef) (event.BlockAdded, []common.Hash, error) {
 	block, err := p.source.BlockByHash(ctx, ref.Hash)
 	if err != nil {
-		return event.BlockAdded{}, fmt.Errorf("ingest: block %s: %w", ref.Hash, err)
+		return event.BlockAdded{}, nil, fmt.Errorf("ingest: block %s: %w", ref.Hash, err)
 	}
 	receipts, err := p.source.BlockReceipts(ctx, ref.Hash)
 	if err != nil {
-		return event.BlockAdded{}, fmt.Errorf("ingest: receipts %s: %w", ref.Hash, err)
+		return event.BlockAdded{}, nil, fmt.Errorf("ingest: receipts %s: %w", ref.Hash, err)
 	}
 	internals, err := p.source.InternalTransfers(ctx, ref.Hash)
 	if err != nil {
-		return event.BlockAdded{}, fmt.Errorf("ingest: traces %s: %w", ref.Hash, err)
+		return event.BlockAdded{}, nil, fmt.Errorf("ingest: traces %s: %w", ref.Hash, err)
 	}
 	msg := normalize.Block(p.chainID, block, receipts, internals)
 	msg.ProducedAt = p.now()
-	return msg, nil
+	return msg, txHashes(block), nil
+}
+
+func txHashes(block *evm.Block) []common.Hash {
+	if block == nil {
+		return nil
+	}
+	hashes := make([]common.Hash, 0, len(block.Transactions))
+	for _, tx := range block.Transactions {
+		if tx == nil {
+			continue
+		}
+		hashes = append(hashes, tx.Hash)
+	}
+	return hashes
 }
 
 func (p *Pipeline) publishProgress(ctx context.Context) error {
@@ -205,9 +251,11 @@ func (p *Pipeline) publishConfirmations(ctx context.Context, tip uint64) error {
 			Height:   ref.Number,
 			ID:       ref.Hash.Hex(),
 		}); err != nil {
+			p.logError("publish block_confirmed failed", err, "height", ref.Number, "hash", ref.Hash.Hex())
 			return err
 		}
 		p.confirmed[ref.Hash] = struct{}{}
+		p.logInfo("block confirmed", "height", ref.Number, "hash", ref.Hash.Hex())
 		return nil
 	})
 }
@@ -223,6 +271,7 @@ func (p *Pipeline) publishFinality(ctx context.Context, tip uint64) error {
 	case chain.FinalityTag:
 		finalized, err := p.source.FinalizedHeader(ctx)
 		if err != nil {
+			p.logError("finalized tag failed", err)
 			return fmt.Errorf("ingest: finalized tag: %w", err)
 		}
 		return p.finalizeThrough(ctx, finalized.Number)
@@ -244,9 +293,11 @@ func (p *Pipeline) finalizeThrough(ctx context.Context, threshold uint64) error 
 			Height:   ref.Number,
 			ID:       ref.Hash.Hex(),
 		}); err != nil {
+			p.logError("publish block_finalized failed", err, "height", ref.Number, "hash", ref.Hash.Hex())
 			return err
 		}
 		p.finalized[ref.Hash] = struct{}{}
+		p.logInfo("block finalized", "height", ref.Number, "hash", ref.Hash.Hex())
 		return nil
 	})
 }
@@ -284,6 +335,20 @@ func (p *Pipeline) envelope(typ event.Type) event.Envelope {
 		Family:     event.FamilyEVM,
 		ProducedAt: p.now(),
 	}
+}
+
+func (p *Pipeline) logInfo(msg string, attrs ...any) {
+	if p.logger == nil {
+		return
+	}
+	p.logger.Info(msg, attrs...)
+}
+
+func (p *Pipeline) logError(msg string, err error, attrs ...any) {
+	if p.logger == nil {
+		return
+	}
+	p.logger.Error(msg, append([]any{"err", err}, attrs...)...)
 }
 
 // CAIP2 returns the CAIP-2 network id for an EVM chain id.

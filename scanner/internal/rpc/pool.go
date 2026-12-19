@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -40,11 +41,17 @@ type Observer interface {
 type Pool struct {
 	endpoints []*managedEndpoint
 	observer  Observer
+	logger    *slog.Logger
 }
 
 // SetObserver attaches an optional metrics observer.
 func (p *Pool) SetObserver(observer Observer) {
 	p.observer = observer
+}
+
+// SetLogger attaches structured RPC failover logs.
+func (p *Pool) SetLogger(logger *slog.Logger) {
+	p.logger = logger
 }
 
 type managedEndpoint struct {
@@ -98,12 +105,31 @@ func (p *Pool) Call(ctx context.Context, result any, method string, args ...any)
 		if err == nil {
 			return nil
 		}
+		p.logWarn("rpc endpoint failed", err, "endpoint", endpoint.Name, "method", method)
 		failures = append(failures, fmt.Errorf("%s: %w", endpoint.Name, err))
 	}
 	if tried == 0 {
-		return fmt.Errorf("%w: method %s", ErrNoEndpoint, method)
+		err := fmt.Errorf("%w: method %s", ErrNoEndpoint, method)
+		p.logError("rpc no eligible endpoint", err, "method", method)
+		return err
 	}
-	return fmt.Errorf("%w: %w", ErrAllFailed, errors.Join(failures...))
+	err := fmt.Errorf("%w: %w", ErrAllFailed, errors.Join(failures...))
+	p.logError("rpc all endpoints failed", err, "method", method)
+	return err
+}
+
+func (p *Pool) logWarn(msg string, err error, attrs ...any) {
+	if p.logger == nil {
+		return
+	}
+	p.logger.Warn(msg, append([]any{"err", err}, attrs...)...)
+}
+
+func (p *Pool) logError(msg string, err error, attrs ...any) {
+	if p.logger == nil {
+		return
+	}
+	p.logger.Error(msg, append([]any{"err", err}, attrs...)...)
 }
 
 func requiresTraces(method string) bool {

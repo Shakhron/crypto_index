@@ -84,22 +84,25 @@ export KAFKA_BROKERS=127.0.0.1:19092
 # optional: export START_HEIGHT=12345678  # иначе tip или восстановленное окно
 # optional: export WINDOW_PATH=var/scanner-window.json
 # optional: export METRICS_ADDR=:9090
+# optional: export LOG_LEVEL=info  # debug|info|warn|error
 go run ./scanner/cmd/scanner
 ```
 
 Публикует `block_reverted` / `block_added` / `block_confirmed` / `block_finalized`
 в `network.<chain>.blocks`. Голова: websocket `newHeads` с poll fallback.
 Окно пишется в `WINDOW_PATH` и поднимается после рестарта. Метрики: `:9090/metrics`.
-Mempool и leader election пока не включены.
+Логи: JSON в stdout (`LOG_LEVEL`), удобно забирать в Loki/Alloy.
+Mempool: pending hashes + `eth_getTransactionByHash`, события в `network.<chain>.mempool`.
+Leader election пока не включён (одна реплика на сеть).
 
 ## Текущее состояние
 
 - `contracts/event` — JSON-схема v1: блоки, mempool, subscriptions
-- `scanner/cmd/scanner` — newHeads/poll → canonical → normalize → Redpanda
+- `scanner/cmd/scanner` — newHeads/poll → canonical → normalize → Redpanda; mempool hashes+lookup
 - `scanner/internal/canonical` — скользящее окно и детекция reorg
 - `scanner/internal/chain` — загрузка/валидация конфигов сетей
 - `scanner/internal/rpc` — пул JSON-RPC: failover, RPS limit, routing traces
 - `scanner/internal/evm` — headers, BlockByHash, receipts, internal value transfers
-- `scanner/internal/normalize` / `ingest` / `head` / `bus` — tip pipeline
+- `scanner/internal/normalize` / `ingest` / `head` / `mempool` / `bus` — tip + mempool pipeline
 - `configs/chains/` — ethereum, base, bsc, arbitrum, polygon
 - `deploy/docker-compose.yml`

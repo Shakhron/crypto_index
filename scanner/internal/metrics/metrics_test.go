@@ -29,5 +29,10 @@ func TestMetrics(t *testing.T) {
 		if got := testutil.ToFloat64(m.rpcErrors.WithLabelValues("alchemy", "eth_blockNumber")); got != 1 {
 			t.Fatalf("rpc errors %v", got)
 		}
+
+		m.SetMempoolPending(3)
+		if got := testutil.ToFloat64(m.mempoolPending); got != 3 {
+			t.Fatalf("mempool pending %v", got)
+		}
 	})
 }

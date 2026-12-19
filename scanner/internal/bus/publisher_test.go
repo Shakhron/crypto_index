@@ -91,6 +91,42 @@ func TestPublisher(t *testing.T) {
 		}
 	})
 
+	t.Run("should encode mempool event onto MempoolTopic with tx_id key", func(t *testing.T) {
+		writer := &fakeWriter{}
+		publisher := NewPublisher("eip155:1", writer)
+		msg := event.MempoolTxAdded{
+			Envelope: event.Envelope{
+				V:          event.SchemaVersion,
+				Type:       event.TypeMempoolTxAdded,
+				Chain:      "eip155:1",
+				Family:     event.FamilyEVM,
+				ProducedAt: time.Unix(1_700_000_000, 0).UTC(),
+			},
+			TxID:        "0xabc",
+			From:        "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			Touched:     []string{"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+			FirstSeenAt: time.Unix(1_700_000_000, 0).UTC(),
+		}
+
+		if err := publisher.Publish(t.Context(), msg); err != nil {
+			t.Fatal(err)
+		}
+		if writer.topic != event.MempoolTopic("eip155:1") {
+			t.Fatalf("topic %q", writer.topic)
+		}
+		if string(writer.key) != "0xabc" {
+			t.Fatalf("key %q", writer.key)
+		}
+		decoded, err := event.Decode(writer.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := decoded.(event.MempoolTxAdded)
+		if !ok || got.TxID != "0xabc" {
+			t.Fatalf("decoded %+v", decoded)
+		}
+	})
+
 	t.Run("should reject invalid event before write", func(t *testing.T) {
 		writer := &fakeWriter{}
 		publisher := NewPublisher("eip155:1", writer)

@@ -1,10 +1,13 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
+	"log/slog"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -87,6 +90,14 @@ func (s *fakeSource) addBlock(ref canonical.BlockRef, value *big.Int) {
 	}}
 }
 
+type recordingInclusion struct {
+	hashes []common.Hash
+}
+
+func (r *recordingInclusion) ObserveIncluded(_ context.Context, hashes []common.Hash) {
+	r.hashes = append(r.hashes, hashes...)
+}
+
 type fakePublisher struct {
 	events []any
 	err    error
@@ -147,6 +158,45 @@ func TestPipeline(t *testing.T) {
 		}
 		if len(added.Transfers) != 1 || added.Transfers[0].Amount != "10" {
 			t.Fatalf("transfers %#v", added.Transfers)
+		}
+	})
+
+	t.Run("should log block_added with height and hash", func(t *testing.T) {
+		source := newFakeSource()
+		pub := &fakePublisher{}
+		refs := buildRefs(0, 1, 1, common.Hash{})
+		source.addBlock(refs[0], big.NewInt(10))
+		pipeline := NewPipeline(testConfig(), source, pub)
+		var logs bytes.Buffer
+		pipeline.SetLogger(slog.New(slog.NewJSONHandler(&logs, nil)))
+
+		if err := pipeline.HandleHead(t.Context(), refs[0]); err != nil {
+			t.Fatal(err)
+		}
+		got := logs.String()
+		if !strings.Contains(got, `"msg":"block added"`) || !strings.Contains(got, `"height":1`) {
+			t.Fatalf("logs %s", got)
+		}
+		if !strings.Contains(got, refs[0].Hash.Hex()) {
+			t.Fatalf("missing hash in logs %s", got)
+		}
+	})
+
+	t.Run("should notify included transaction hashes after block_added", func(t *testing.T) {
+		source := newFakeSource()
+		pub := &fakePublisher{}
+		refs := buildRefs(0, 1, 1, common.Hash{})
+		source.addBlock(refs[0], big.NewInt(10))
+		pipeline := NewPipeline(testConfig(), source, pub)
+		sink := &recordingInclusion{}
+		pipeline.SetInclusion(sink)
+
+		if err := pipeline.HandleHead(t.Context(), refs[0]); err != nil {
+			t.Fatal(err)
+		}
+		want := hashOf(9, 1)
+		if len(sink.hashes) != 1 || sink.hashes[0] != want {
+			t.Fatalf("included %#v", sink.hashes)
 		}
 	})
 

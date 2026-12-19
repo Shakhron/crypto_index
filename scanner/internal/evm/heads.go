@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	gethrpc "github.com/ethereum/go-ethereum/rpc"
 
@@ -31,6 +32,50 @@ func DialHeads(ctx context.Context, wsURL string) (*HeadSubscriber, error) {
 func (s *HeadSubscriber) Close() {
 	if s != nil && s.client != nil {
 		s.client.Close()
+	}
+}
+
+// SubscribePendingHashes streams pending transaction hashes (not full bodies).
+func (s *HeadSubscriber) SubscribePendingHashes(ctx context.Context) (<-chan common.Hash, <-chan error, error) {
+	hashes := make(chan common.Hash, 64)
+	sub, err := s.client.EthSubscribe(ctx, hashes, "newPendingTransactions")
+	if err != nil {
+		return nil, nil, fmt.Errorf("evm: subscribe pending hashes: %w", err)
+	}
+	out := make(chan common.Hash, 64)
+	errc := make(chan error, 1)
+	go pumpPending(ctx, sub, hashes, out, errc)
+	return out, errc, nil
+}
+
+func pumpPending(
+	ctx context.Context,
+	sub headSubscription,
+	in <-chan common.Hash,
+	out chan<- common.Hash,
+	errc chan<- error,
+) {
+	defer close(out)
+	defer close(errc)
+	defer sub.Unsubscribe()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case err := <-sub.Err():
+			if err != nil {
+				errc <- err
+			}
+			return
+		case hash, ok := <-in:
+			if !ok {
+				return
+			}
+			if hash == (common.Hash{}) {
+				continue
+			}
+			out <- hash
+		}
 	}
 }
 

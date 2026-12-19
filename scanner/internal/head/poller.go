@@ -4,6 +4,7 @@ package head
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"crypto_index/scanner/internal/canonical"
@@ -39,6 +40,12 @@ type Poller struct {
 	last    uint64
 	started bool
 	onLag   func(latest, processed uint64)
+	logger  *slog.Logger
+}
+
+// SetLogger attaches structured poller logs.
+func (p *Poller) SetLogger(logger *slog.Logger) {
+	p.logger = logger
 }
 
 // SetLagHook records head lag after each catch-up step.
@@ -72,6 +79,7 @@ func (p *Poller) ResumeFrom(height uint64) {
 func (p *Poller) PollOnce(ctx context.Context) error {
 	latest, err := p.tip.BlockNumber(ctx)
 	if err != nil {
+		p.logError("tip fetch failed", err)
 		return fmt.Errorf("head: tip: %w", err)
 	}
 	return p.CatchUp(ctx, latest)
@@ -88,12 +96,17 @@ func (p *Poller) CatchUp(ctx context.Context, latest uint64) error {
 		return nil
 	}
 	p.reportLag(latest)
+	if latest > p.last && p.started && latest-p.last > 1 {
+		p.logInfo("catching up heads", "from", from, "to", latest)
+	}
 	for number := from; number <= latest; number++ {
 		ref, err := p.tip.HeaderByNumber(ctx, number)
 		if err != nil {
+			p.logError("header fetch failed", err, "height", number)
 			return fmt.Errorf("head: header %d: %w", number, err)
 		}
 		if err := p.handler.HandleHead(ctx, ref); err != nil {
+			p.logError("handle head failed", err, "height", number, "hash", ref.Hash.Hex())
 			return fmt.Errorf("head: handle %d: %w", number, err)
 		}
 		p.last = number
@@ -113,6 +126,20 @@ func (p *Poller) reportLag(latest uint64) {
 		return
 	}
 	p.onLag(latest, processed)
+}
+
+func (p *Poller) logInfo(msg string, attrs ...any) {
+	if p.logger == nil {
+		return
+	}
+	p.logger.Info(msg, attrs...)
+}
+
+func (p *Poller) logError(msg string, err error, attrs ...any) {
+	if p.logger == nil {
+		return
+	}
+	p.logger.Error(msg, append([]any{"err", err}, attrs...)...)
 }
 
 func (p *Poller) nextHeight(latest uint64) (uint64, error) {
@@ -151,6 +178,7 @@ func (p *Poller) loop(ctx context.Context) error {
 			return ctx.Err()
 		case <-ticker.C:
 			if err := p.PollOnce(ctx); err != nil {
+				p.logError("head poll failed", err)
 				return err
 			}
 		}

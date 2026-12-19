@@ -9,12 +9,13 @@ import (
 
 // Metrics records scanner tip-path observability signals.
 type Metrics struct {
-	chain      string
-	headLag    prometheus.Gauge
-	reorgTotal prometheus.Counter
-	reorgDepth prometheus.Histogram
-	rpcLatency *prometheus.HistogramVec
-	rpcErrors  *prometheus.CounterVec
+	chain          string
+	headLag        prometheus.Gauge
+	reorgTotal     prometheus.Counter
+	reorgDepth     prometheus.Histogram
+	rpcLatency     *prometheus.HistogramVec
+	rpcErrors      *prometheus.CounterVec
+	mempoolPending prometheus.Gauge
 }
 
 // New registers scanner metrics on reg.
@@ -46,9 +47,22 @@ func New(reg prometheus.Registerer, chain string) *Metrics {
 			Name: "rpc_errors_total",
 			Help: "JSON-RPC request errors.",
 		}, []string{"endpoint", "method"}),
+		mempoolPending: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name:        "mempool_pending",
+			Help:        "Tracked pending transactions.",
+			ConstLabels: prometheus.Labels{"chain": chain},
+		}),
 	}
-	reg.MustRegister(m.headLag, m.reorgTotal, m.reorgDepth, m.rpcLatency, m.rpcErrors)
+	reg.MustRegister(m.headLag, m.reorgTotal, m.reorgDepth, m.rpcLatency, m.rpcErrors, m.mempoolPending)
 	return m
+}
+
+// SetMempoolPending records the number of tracked pending transactions.
+func (m *Metrics) SetMempoolPending(n float64) {
+	if m == nil {
+		return
+	}
+	m.mempoolPending.Set(n)
 }
 
 // SetHeadLag records network head minus processed head.

@@ -74,11 +74,28 @@ docker compose -f deploy/docker-compose.yml up -d
 
 Поднимает Redpanda (+ console на `:8080`), Postgres, Redis.
 
+## Запуск tip scanner (одна сеть, один процесс)
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d
+export ALCHEMY_API_KEY=...
+export CHAIN_CONFIG=configs/chains/ethereum.yaml
+export KAFKA_BROKERS=127.0.0.1:19092
+# optional: export START_HEIGHT=12345678  # иначе только текущий tip
+go run ./scanner/cmd/scanner
+```
+
+Публикует `block_reverted` / `block_added` / `block_confirmed` / `block_finalized`
+в `network.<chain>.blocks`. Mempool и leader election пока не включены.
+
 ## Текущее состояние
 
 - `contracts/event` — JSON-схема v1: блоки, mempool, subscriptions
+- `scanner/cmd/scanner` — tip poll → canonical → normalize → Redpanda
 - `scanner/internal/canonical` — скользящее окно и детекция reorg
 - `scanner/internal/chain` — загрузка/валидация конфигов сетей
 - `scanner/internal/rpc` — пул JSON-RPC: failover, RPS limit, routing traces
+- `scanner/internal/evm` — headers, BlockByHash, receipts, internal value transfers
+- `scanner/internal/normalize` / `ingest` / `head` / `bus` — tip pipeline
 - `configs/chains/` — ethereum, base, bsc, arbitrum, polygon
 - `deploy/docker-compose.yml`

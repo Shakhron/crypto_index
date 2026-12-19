@@ -127,7 +127,9 @@ linters:
         linters: [contextcheck, gosec, gocognit, unparam]
 
 formatters:
-  enable: [gofumpt, goimports]
+  # goimports alone: local-prefixes must sort crypto_index/* after third-party.
+  # Pairing with gofumpt in golangci fmt was reordering locals before github.com.
+  enable: [goimports]
   settings:
     goimports:
       local-prefixes: [crypto_index]

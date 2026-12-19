@@ -1,0 +1,16 @@
+name: anvil
+chain_id: 31337
+block_time: 1s
+window: 32
+confirmations: 2
+finality:
+  strategy: depth
+  depth: 4
+traces:
+  method: debug_traceBlockByHash
+endpoints:
+  - name: anvil
+    http: http://127.0.0.1:8545
+    ws: ws://127.0.0.1:8545
+    max_rps: 100
+    supports_traces: true

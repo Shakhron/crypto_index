@@ -7,8 +7,6 @@ other families. The indexer keeps a short tip window per network, watches the
 mempool, and is built so history and balances can follow later — only for
 wallets that asked to be tracked.
 
-This is a public pet project. The scanner is the first working service.
-
 ## Architecture
 
 Services do not call each other on the hot path. They talk through **Redpanda**

@@ -89,6 +89,27 @@ func (w *Window) Append(ref BlockRef) error {
 	return nil
 }
 
+// Snapshot returns a copy of the blocks currently held by this window.
+func (w *Window) Snapshot() []BlockRef {
+	out := make([]BlockRef, len(w.blocks))
+	copy(out, w.blocks)
+	return out
+}
+
+// RestoreWindow rebuilds a window from a contiguous snapshot.
+func RestoreWindow(capacity int, blocks []BlockRef) (*Window, error) {
+	window := NewWindow(capacity)
+	if len(blocks) > capacity {
+		return nil, fmt.Errorf("canonical: snapshot length %d exceeds capacity %d", len(blocks), capacity)
+	}
+	for _, ref := range blocks {
+		if err := window.Append(ref); err != nil {
+			return nil, err
+		}
+	}
+	return window, nil
+}
+
 // TruncateAfter removes every block above the given height and returns the
 // removed blocks ordered from newest to oldest.
 func (w *Window) TruncateAfter(number uint64) []BlockRef {

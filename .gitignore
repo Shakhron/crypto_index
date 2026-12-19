@@ -29,6 +29,9 @@ coverage.txt
 coverage/
 vendor/
 
+# local scanner window snapshots
+/var/
+
 # module binaries often built as ./scanner/scanner etc.
 scanner/scanner
 processor/processor

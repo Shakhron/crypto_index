@@ -16,6 +16,12 @@ import (
 // erc20TransferTopic is keccak256("Transfer(address,address,uint256)").
 var erc20TransferTopic = common.HexToHash("0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef")
 
+// erc1155TransferSingleTopic is keccak256("TransferSingle(address,address,address,uint256,uint256)").
+var erc1155TransferSingleTopic = common.HexToHash("0xc3d58168c5ae7397731d063d5bbf3d657854427343f4c083240f7aacaa2d0f62")
+
+// erc1155TransferBatchTopic is keccak256("TransferBatch(address,address,address,uint256[],uint256[])").
+var erc1155TransferBatchTopic = common.HexToHash("0x4a39dc06d4c0dbc64b70af90fd698a233a518aa5d07e595d983b8c0526c8f7fb")
+
 // Block builds a [event.BlockAdded] from an EVM tip block and its side data.
 //
 // Native transfers come from successful txs with value > 0. Token and NFT
@@ -102,16 +108,18 @@ func appendTxTransfers(
 
 func appendLogTransfers(transfers []event.Transfer, touched *touchedSet, logs []*types.Log) []event.Transfer {
 	for _, log := range logs {
-		xfer, ok := decodeTransferLog(log)
-		if !ok {
-			continue
+		decoded := decodeLogTransfers(log)
+		for _, xfer := range decoded {
+			transfers = append(transfers, xfer)
+			touched.add(xfer.From)
+			if xfer.To != nil {
+				touched.add(*xfer.To)
+			}
+			touched.add(log.Address.Hex())
 		}
-		transfers = append(transfers, xfer)
-		touched.add(xfer.From)
-		if xfer.To != nil {
-			touched.add(*xfer.To)
+		if isERC1155(log) {
+			touched.add(common.BytesToAddress(log.Topics[1].Bytes()).Hex())
 		}
-		touched.add(log.Address.Hex())
 	}
 	return transfers
 }
@@ -171,6 +179,99 @@ func appendWithdrawals(
 
 func isSuccessful(receipt *types.Receipt) bool {
 	return receipt != nil && receipt.Status == types.ReceiptStatusSuccessful
+}
+
+func isERC1155(log *types.Log) bool {
+	return log != nil && len(log.Topics) >= 4 &&
+		(log.Topics[0] == erc1155TransferSingleTopic || log.Topics[0] == erc1155TransferBatchTopic)
+}
+
+func decodeLogTransfers(log *types.Log) []event.Transfer {
+	if xfer, ok := decodeTransferLog(log); ok {
+		return []event.Transfer{xfer}
+	}
+	return decodeERC1155(log)
+}
+
+func decodeERC1155(log *types.Log) []event.Transfer {
+	if !isERC1155(log) {
+		return nil
+	}
+	from := common.BytesToAddress(log.Topics[2].Bytes()).Hex()
+	to := common.BytesToAddress(log.Topics[3].Bytes()).Hex()
+	familyData, _ := json.Marshal(map[string]any{
+		"log_index": log.Index,
+		"operator":  common.BytesToAddress(log.Topics[1].Bytes()).Hex(),
+	})
+	if log.Topics[0] == erc1155TransferSingleTopic {
+		if len(log.Data) < 64 {
+			return nil
+		}
+		tokenID := new(big.Int).SetBytes(log.Data[:32]).String()
+		amount := new(big.Int).SetBytes(log.Data[32:64])
+		if amount.Sign() == 0 {
+			return nil
+		}
+		return []event.Transfer{{
+			Kind:       event.TransferKindNFT,
+			TxID:       log.TxHash.Hex(),
+			From:       from,
+			To:         &to,
+			Asset:      log.Address.Hex(),
+			Amount:     amount.String(),
+			TokenID:    &tokenID,
+			FamilyData: familyData,
+		}}
+	}
+	ids, ok := decodeUint256Array(log.Data, 0)
+	if !ok {
+		return nil
+	}
+	values, ok := decodeUint256Array(log.Data, 1)
+	if !ok || len(ids) != len(values) {
+		return nil
+	}
+	out := make([]event.Transfer, 0, len(ids))
+	for i := range ids {
+		if values[i].Sign() == 0 {
+			continue
+		}
+		tokenID := ids[i].String()
+		out = append(out, event.Transfer{
+			Kind:       event.TransferKindNFT,
+			TxID:       log.TxHash.Hex(),
+			From:       from,
+			To:         &to,
+			Asset:      log.Address.Hex(),
+			Amount:     values[i].String(),
+			TokenID:    &tokenID,
+			FamilyData: familyData,
+		})
+	}
+	return out
+}
+
+func decodeUint256Array(data []byte, index int) ([]*big.Int, bool) {
+	const word = 32
+	if index < 0 || len(data) < (index+1)*word {
+		return nil, false
+	}
+	offset := new(big.Int).SetBytes(data[index*word : (index+1)*word]).Uint64()
+	if offset+uint64(word) > uint64(len(data)) {
+		return nil, false
+	}
+	length := new(big.Int).SetBytes(data[offset : offset+uint64(word)]).Uint64()
+	start := offset + uint64(word)
+	end := start + length*uint64(word)
+	if end > uint64(len(data)) {
+		return nil, false
+	}
+	out := make([]*big.Int, 0, length)
+	for i := uint64(0); i < length; i++ {
+		from := start + i*uint64(word)
+		out = append(out, new(big.Int).SetBytes(data[from:from+uint64(word)]))
+	}
+	return out, true
 }
 
 func decodeTransferLog(log *types.Log) (event.Transfer, bool) {

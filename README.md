@@ -81,17 +81,21 @@ docker compose -f deploy/docker-compose.yml up -d
 export ALCHEMY_API_KEY=...
 export CHAIN_CONFIG=configs/chains/ethereum.yaml
 export KAFKA_BROKERS=127.0.0.1:19092
-# optional: export START_HEIGHT=12345678  # иначе только текущий tip
+# optional: export START_HEIGHT=12345678  # иначе tip или восстановленное окно
+# optional: export WINDOW_PATH=var/scanner-window.json
+# optional: export METRICS_ADDR=:9090
 go run ./scanner/cmd/scanner
 ```
 
 Публикует `block_reverted` / `block_added` / `block_confirmed` / `block_finalized`
-в `network.<chain>.blocks`. Mempool и leader election пока не включены.
+в `network.<chain>.blocks`. Голова: websocket `newHeads` с poll fallback.
+Окно пишется в `WINDOW_PATH` и поднимается после рестарта. Метрики: `:9090/metrics`.
+Mempool и leader election пока не включены.
 
 ## Текущее состояние
 
 - `contracts/event` — JSON-схема v1: блоки, mempool, subscriptions
-- `scanner/cmd/scanner` — tip poll → canonical → normalize → Redpanda
+- `scanner/cmd/scanner` — newHeads/poll → canonical → normalize → Redpanda
 - `scanner/internal/canonical` — скользящее окно и детекция reorg
 - `scanner/internal/chain` — загрузка/валидация конфигов сетей
 - `scanner/internal/rpc` — пул JSON-RPC: failover, RPS limit, routing traces

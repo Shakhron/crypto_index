@@ -16,6 +16,10 @@ type Config struct {
 	KafkaBrokers []string
 	// StartHeight is the first block to process; zero means current tip only.
 	StartHeight uint64
+	// WindowPath is the JSON snapshot path for the canonical window.
+	WindowPath string
+	// MetricsAddr is the Prometheus listen address.
+	MetricsAddr string
 }
 
 // FromEnv reads CHAIN_CONFIG, KAFKA_BROKERS and optional START_HEIGHT.
@@ -40,10 +44,20 @@ func FromEnv() (Config, error) {
 		}
 		startHeight = value
 	}
+	windowPath := strings.TrimSpace(os.Getenv("WINDOW_PATH"))
+	if windowPath == "" {
+		windowPath = "var/scanner-window.json"
+	}
+	metricsAddr := strings.TrimSpace(os.Getenv("METRICS_ADDR"))
+	if metricsAddr == "" {
+		metricsAddr = ":9090"
+	}
 	return Config{
 		ChainConfigPath: path,
 		KafkaBrokers:    brokers,
 		StartHeight:     startHeight,
+		WindowPath:      windowPath,
+		MetricsAddr:     metricsAddr,
 	}, nil
 }
 

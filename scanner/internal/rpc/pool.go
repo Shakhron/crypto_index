@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 var (
@@ -28,11 +29,22 @@ type Endpoint struct {
 	SupportsTraces bool
 }
 
+// Observer records one JSON-RPC attempt against an endpoint.
+type Observer interface {
+	ObserveRPC(endpoint, method string, duration time.Duration, err error)
+}
+
 // Pool fans JSON-RPC calls across endpoints with rate limits and fail-over.
 //
 // Pool is safe for concurrent use.
 type Pool struct {
 	endpoints []*managedEndpoint
+	observer  Observer
+}
+
+// SetObserver attaches an optional metrics observer.
+func (p *Pool) SetObserver(observer Observer) {
+	p.observer = observer
 }
 
 type managedEndpoint struct {
@@ -78,7 +90,11 @@ func (p *Pool) Call(ctx context.Context, result any, method string, args ...any)
 		if err := endpoint.limiter.wait(ctx); err != nil {
 			return fmt.Errorf("rpc: rate limit %s: %w", endpoint.Name, err)
 		}
+		started := time.Now()
 		err := endpoint.Caller.Call(ctx, result, method, args...)
+		if p.observer != nil {
+			p.observer.ObserveRPC(endpoint.Name, method, time.Since(started), err)
+		}
 		if err == nil {
 			return nil
 		}

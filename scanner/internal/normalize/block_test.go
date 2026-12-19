@@ -179,6 +179,108 @@ func TestBlock(t *testing.T) {
 		})
 	})
 
+	t.Run("should map ERC-1155 TransferSingle with amount and token_id", func(t *testing.T) {
+		nft := common.HexToAddress("0x00000000000000000000000000000000000000dd")
+		operator := common.HexToAddress("0x00000000000000000000000000000000000000ee")
+		block := &evm.Block{
+			Ref: canonical.BlockRef{Number: 1, Hash: blockHash, ParentHash: parentHash},
+			Transactions: []*evm.Transaction{{
+				Hash:  txHash,
+				From:  from,
+				To:    &nft,
+				Value: big.NewInt(0),
+				Index: 0,
+			}},
+		}
+		data := append(common.LeftPadBytes(big.NewInt(7).Bytes(), 32), common.LeftPadBytes(big.NewInt(3).Bytes(), 32)...)
+		receipts := []*types.Receipt{{
+			TxHash: txHash,
+			Status: types.ReceiptStatusSuccessful,
+			Logs: []*types.Log{{
+				Address: nft,
+				Topics: []common.Hash{
+					erc1155TransferSingleTopic,
+					common.BytesToHash(operator.Bytes()),
+					common.BytesToHash(from.Bytes()),
+					common.BytesToHash(to.Bytes()),
+				},
+				Data:   data,
+				Index:  1,
+				TxHash: txHash,
+			}},
+		}}
+
+		got := Block(chain, block, receipts, nil)
+		nftXfer := findKind(got.Transfers, event.TransferKindNFT)
+		assertTransfer(t, nftXfer, event.Transfer{
+			Kind:    event.TransferKindNFT,
+			TxID:    txHash.Hex(),
+			From:    addrHex(from),
+			To:      ptr(addrHex(to)),
+			Asset:   addrHex(nft),
+			Amount:  "3",
+			TokenID: ptr("7"),
+		})
+		if !contains(got.Touched, addrHex(operator)) {
+			t.Fatalf("operator not touched: %v", got.Touched)
+		}
+	})
+
+	t.Run("should map ERC-1155 TransferBatch into one transfer per id", func(t *testing.T) {
+		nft := common.HexToAddress("0x00000000000000000000000000000000000000dd")
+		operator := common.HexToAddress("0x00000000000000000000000000000000000000ee")
+		block := &evm.Block{
+			Ref: canonical.BlockRef{Number: 1, Hash: blockHash, ParentHash: parentHash},
+			Transactions: []*evm.Transaction{{
+				Hash:  txHash,
+				From:  from,
+				To:    &nft,
+				Value: big.NewInt(0),
+				Index: 0,
+			}},
+		}
+		receipts := []*types.Receipt{{
+			TxHash: txHash,
+			Status: types.ReceiptStatusSuccessful,
+			Logs: []*types.Log{{
+				Address: nft,
+				Topics: []common.Hash{
+					erc1155TransferBatchTopic,
+					common.BytesToHash(operator.Bytes()),
+					common.BytesToHash(from.Bytes()),
+					common.BytesToHash(to.Bytes()),
+				},
+				Data:   erc1155BatchData([]uint64{1, 2}, []uint64{5, 9}),
+				Index:  0,
+				TxHash: txHash,
+			}},
+		}}
+
+		got := Block(chain, block, receipts, nil)
+		nfts := findAllKind(got.Transfers, event.TransferKindNFT)
+		if len(nfts) != 2 {
+			t.Fatalf("got %d nft transfers: %+v", len(nfts), nfts)
+		}
+		assertTransfer(t, nfts[0], event.Transfer{
+			Kind:    event.TransferKindNFT,
+			TxID:    txHash.Hex(),
+			From:    addrHex(from),
+			To:      ptr(addrHex(to)),
+			Asset:   addrHex(nft),
+			Amount:  "5",
+			TokenID: ptr("1"),
+		})
+		assertTransfer(t, nfts[1], event.Transfer{
+			Kind:    event.TransferKindNFT,
+			TxID:    txHash.Hex(),
+			From:    addrHex(from),
+			To:      ptr(addrHex(to)),
+			Asset:   addrHex(nft),
+			Amount:  "9",
+			TokenID: ptr("2"),
+		})
+	})
+
 	t.Run("should skip failed receipt token logs and zero-value native", func(t *testing.T) {
 		block := &evm.Block{
 			Ref: canonical.BlockRef{Number: 1, Hash: blockHash, ParentHash: parentHash},
@@ -227,12 +329,39 @@ func assertTransfer(t *testing.T, got, want event.Transfer) {
 }
 
 func findKind(transfers []event.Transfer, kind event.TransferKind) event.Transfer {
+	found := findAllKind(transfers, kind)
+	if len(found) == 0 {
+		return event.Transfer{}
+	}
+	return found[0]
+}
+
+func findAllKind(transfers []event.Transfer, kind event.TransferKind) []event.Transfer {
+	var out []event.Transfer
 	for _, xfer := range transfers {
 		if xfer.Kind == kind {
-			return xfer
+			out = append(out, xfer)
 		}
 	}
-	return event.Transfer{}
+	return out
+}
+
+func erc1155BatchData(ids, values []uint64) []byte {
+	const word = 32
+	idBytes := word + word*len(ids)
+	data := make([]byte, 0, word*2+idBytes+word+word*len(values))
+	data = append(data, common.LeftPadBytes(big.NewInt(64).Bytes(), word)...)
+	valuesOffset := 64 + idBytes
+	data = append(data, common.LeftPadBytes(big.NewInt(int64(valuesOffset)).Bytes(), word)...)
+	data = append(data, common.LeftPadBytes(big.NewInt(int64(len(ids))).Bytes(), word)...)
+	for _, id := range ids {
+		data = append(data, common.LeftPadBytes(big.NewInt(int64(id)).Bytes(), word)...)
+	}
+	data = append(data, common.LeftPadBytes(big.NewInt(int64(len(values))).Bytes(), word)...)
+	for _, value := range values {
+		data = append(data, common.LeftPadBytes(big.NewInt(int64(value)).Bytes(), word)...)
+	}
+	return data
 }
 
 func contains(values []string, want string) bool {

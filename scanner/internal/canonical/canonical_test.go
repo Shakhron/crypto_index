@@ -117,6 +117,32 @@ func TestWindow(t *testing.T) {
 		}
 	})
 
+	t.Run("should restore a snapshot of contiguous blocks", func(t *testing.T) {
+		window := NewWindow(5)
+		chain := buildChain(0, 10, 13, common.Hash{})
+		for _, ref := range chain {
+			if err := window.Append(ref); err != nil {
+				t.Fatal(err)
+			}
+		}
+		restored, err := RestoreWindow(5, window.Snapshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, _ := restored.Head()
+		tail, _ := restored.Tail()
+		if restored.Len() != 4 || tail.Number != 10 || head.Number != 13 {
+			t.Fatalf("restored len=%d tail=%d head=%d", restored.Len(), tail.Number, head.Number)
+		}
+	})
+
+	t.Run("should reject a snapshot longer than capacity", func(t *testing.T) {
+		_, err := RestoreWindow(2, buildChain(0, 1, 3, common.Hash{}))
+		if err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
 	t.Run("should return truncated blocks from newest to oldest", func(t *testing.T) {
 		window := NewWindow(10)
 		for _, ref := range buildChain(0, 1, 5, common.Hash{}) {

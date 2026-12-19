@@ -38,6 +38,12 @@ type Poller struct {
 	opts    Options
 	last    uint64
 	started bool
+	onLag   func(latest, processed uint64)
+}
+
+// SetLagHook records head lag after each catch-up step.
+func (p *Poller) SetLagHook(hook func(latest, processed uint64)) {
+	p.onLag = hook
 }
 
 // NewPoller creates a poller. Interval may be zero when only PollOnce is used.
@@ -56,16 +62,32 @@ func (p *Poller) LastHeight() uint64 {
 	return p.last
 }
 
+// ResumeFrom marks height as already processed so the next poll continues after it.
+func (p *Poller) ResumeFrom(height uint64) {
+	p.last = height
+	p.started = true
+}
+
 // PollOnce fetches the tip and gap-fills every missing height through it.
 func (p *Poller) PollOnce(ctx context.Context) error {
 	latest, err := p.tip.BlockNumber(ctx)
 	if err != nil {
 		return fmt.Errorf("head: tip: %w", err)
 	}
+	return p.CatchUp(ctx, latest)
+}
+
+// CatchUp gap-fills every missing height through latest.
+func (p *Poller) CatchUp(ctx context.Context, latest uint64) error {
 	from, err := p.nextHeight(latest)
 	if err != nil {
 		return err
 	}
+	if p.started && latest <= p.last {
+		p.reportLag(latest)
+		return nil
+	}
+	p.reportLag(latest)
 	for number := from; number <= latest; number++ {
 		ref, err := p.tip.HeaderByNumber(ctx, number)
 		if err != nil {
@@ -76,8 +98,21 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 		}
 		p.last = number
 		p.started = true
+		p.reportLag(latest)
 	}
 	return nil
+}
+
+func (p *Poller) reportLag(latest uint64) {
+	if p.onLag == nil {
+		return
+	}
+	processed := p.last
+	if latest < processed {
+		p.onLag(latest, processed)
+		return
+	}
+	p.onLag(latest, processed)
 }
 
 func (p *Poller) nextHeight(latest uint64) (uint64, error) {
@@ -98,11 +133,18 @@ func (p *Poller) Run(ctx context.Context) error {
 	if p.opts.Interval <= 0 {
 		return fmt.Errorf("head: interval must be positive")
 	}
-	ticker := time.NewTicker(p.opts.Interval)
-	defer ticker.Stop()
 	if err := p.PollOnce(ctx); err != nil {
 		return err
 	}
+	return p.loop(ctx)
+}
+
+func (p *Poller) loop(ctx context.Context) error {
+	if p.opts.Interval <= 0 {
+		return fmt.Errorf("head: interval must be positive")
+	}
+	ticker := time.NewTicker(p.opts.Interval)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():

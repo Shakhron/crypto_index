@@ -262,6 +262,44 @@ func TestPipeline(t *testing.T) {
 		}
 	})
 
+	t.Run("should restore window and skip republishing confirmed blocks", func(t *testing.T) {
+		source := newFakeSource()
+		pub := &fakePublisher{}
+		refs := buildRefs(0, 1, 4, common.Hash{})
+		for _, ref := range refs {
+			source.addBlock(ref, big.NewInt(1))
+		}
+		first := NewPipeline(testConfig(), source, pub)
+		for _, ref := range refs {
+			if err := first.HandleHead(t.Context(), ref); err != nil {
+				t.Fatal(err)
+			}
+		}
+		state := first.Snapshot()
+		if len(state.Blocks) == 0 {
+			t.Fatal("expected snapshot blocks")
+		}
+
+		pub.events = nil
+		restored := NewPipeline(testConfig(), source, pub)
+		if err := restored.Restore(state); err != nil {
+			t.Fatal(err)
+		}
+		head, ok := restored.Window().Head()
+		if !ok || head.Number != 4 {
+			t.Fatalf("restored head %+v", head)
+		}
+		if err := restored.HandleHead(t.Context(), refs[len(refs)-1]); err != nil {
+			t.Fatal(err)
+		}
+		if countType(pub.events, event.TypeBlockAdded) != 0 {
+			t.Fatalf("republished adds: %#v", pub.events)
+		}
+		if countType(pub.events, event.TypeBlockConfirmed) != 0 {
+			t.Fatalf("republished confirmations: %#v", pub.events)
+		}
+	})
+
 	t.Run("should leave window unchanged when publish fails mid-update", func(t *testing.T) {
 		source := newFakeSource()
 		pub := &fakePublisher{}

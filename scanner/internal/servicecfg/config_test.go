@@ -23,6 +23,24 @@ func TestFromEnv(t *testing.T) {
 		if cfg.StartHeight != 100 {
 			t.Fatalf("start %d", cfg.StartHeight)
 		}
+		if cfg.WindowPath != "var/scanner-window.json" || cfg.MetricsAddr != ":9090" {
+			t.Fatalf("defaults window=%q metrics=%q", cfg.WindowPath, cfg.MetricsAddr)
+		}
+	})
+
+	t.Run("should load optional window path and metrics addr", func(t *testing.T) {
+		t.Setenv("CHAIN_CONFIG", "configs/chains/ethereum.yaml")
+		t.Setenv("KAFKA_BROKERS", "127.0.0.1:19092")
+		t.Setenv("WINDOW_PATH", "/tmp/window.json")
+		t.Setenv("METRICS_ADDR", "127.0.0.1:9100")
+
+		cfg, err := FromEnv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.WindowPath != "/tmp/window.json" || cfg.MetricsAddr != "127.0.0.1:9100" {
+			t.Fatalf("cfg %+v", cfg)
+		}
 	})
 
 	t.Run("should allow empty start height", func(t *testing.T) {

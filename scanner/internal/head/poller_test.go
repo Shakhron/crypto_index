@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 )
 
 type fakeTip struct {
+	mu      sync.Mutex
 	latest  uint64
 	headers map[uint64]canonical.BlockRef
 	err     error
@@ -24,6 +26,8 @@ func newFakeTip() *fakeTip {
 }
 
 func (t *fakeTip) BlockNumber(context.Context) (uint64, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.err != nil {
 		return 0, t.err
 	}
@@ -31,6 +35,8 @@ func (t *fakeTip) BlockNumber(context.Context) (uint64, error) {
 }
 
 func (t *fakeTip) HeaderByNumber(_ context.Context, number uint64) (canonical.BlockRef, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.calls = append(t.calls, number)
 	if t.err != nil {
 		return canonical.BlockRef{}, t.err
@@ -43,6 +49,8 @@ func (t *fakeTip) HeaderByNumber(_ context.Context, number uint64) (canonical.Bl
 }
 
 func (t *fakeTip) setChain(from, to uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	var parent common.Hash
 	for n := from; n <= to; n++ {
 		ref := canonical.BlockRef{Number: n, Hash: hashOf(n), ParentHash: parent}
@@ -50,6 +58,12 @@ func (t *fakeTip) setChain(from, to uint64) {
 		parent = ref.Hash
 	}
 	t.latest = to
+}
+
+func (t *fakeTip) header(number uint64) canonical.BlockRef {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.headers[number]
 }
 
 func hashOf(number uint64) common.Hash {
@@ -60,16 +74,27 @@ func hashOf(number uint64) common.Hash {
 }
 
 type recordingHandler struct {
+	mu   sync.Mutex
 	refs []canonical.BlockRef
 	err  error
 }
 
 func (h *recordingHandler) HandleHead(_ context.Context, ref canonical.BlockRef) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.err != nil {
 		return h.err
 	}
 	h.refs = append(h.refs, ref)
 	return nil
+}
+
+func (h *recordingHandler) snapshot() []canonical.BlockRef {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]canonical.BlockRef, len(h.refs))
+	copy(out, h.refs)
+	return out
 }
 
 func TestPoller(t *testing.T) {
@@ -124,6 +149,20 @@ func TestPoller(t *testing.T) {
 		}
 		if len(handler.refs) != 1 || handler.refs[0].Number != 52 {
 			t.Fatalf("expected tip only, got %#v", handler.refs)
+		}
+	})
+
+	t.Run("should resume after a restored height", func(t *testing.T) {
+		tip := newFakeTip()
+		tip.setChain(1, 5)
+		handler := &recordingHandler{}
+		poller := NewPoller(tip, handler, Options{Interval: time.Hour})
+		poller.ResumeFrom(3)
+		if err := poller.PollOnce(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(handler.refs) != 2 || handler.refs[0].Number != 4 || handler.refs[1].Number != 5 {
+			t.Fatalf("refs %#v", handler.refs)
 		}
 	})
 

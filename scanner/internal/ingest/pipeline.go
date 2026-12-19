@@ -15,6 +15,7 @@ import (
 	"crypto_index/scanner/internal/chain"
 	"crypto_index/scanner/internal/evm"
 	"crypto_index/scanner/internal/normalize"
+	"crypto_index/scanner/internal/persist"
 )
 
 // BlockSource loads headers and tip block payloads by hash.
@@ -44,6 +45,17 @@ type Pipeline struct {
 	confirmed map[common.Hash]struct{}
 	finalized map[common.Hash]struct{}
 	now       func() time.Time
+	metrics   ReorgObserver
+}
+
+// ReorgObserver records a detected reorganization.
+type ReorgObserver interface {
+	ObserveReorg(depth int)
+}
+
+// SetMetrics attaches an optional reorg observer.
+func (p *Pipeline) SetMetrics(metrics ReorgObserver) {
+	p.metrics = metrics
 }
 
 // NewPipeline wires a tip ingest pipeline for cfg.
@@ -73,6 +85,42 @@ func (p *Pipeline) Window() *canonical.Window {
 	return p.window
 }
 
+// Snapshot returns the durable window and confirmation state.
+func (p *Pipeline) Snapshot() persist.State {
+	confirmed := make([]common.Hash, 0, len(p.confirmed))
+	for hash := range p.confirmed {
+		confirmed = append(confirmed, hash)
+	}
+	finalized := make([]common.Hash, 0, len(p.finalized))
+	for hash := range p.finalized {
+		finalized = append(finalized, hash)
+	}
+	return persist.State{
+		Blocks:    p.window.Snapshot(),
+		Confirmed: confirmed,
+		Finalized: finalized,
+	}
+}
+
+// Restore rebuilds the window and confirmation sets from a saved snapshot.
+func (p *Pipeline) Restore(state persist.State) error {
+	window, err := canonical.RestoreWindow(p.cfg.Window, state.Blocks)
+	if err != nil {
+		return fmt.Errorf("ingest: restore window: %w", err)
+	}
+	p.window = window
+	p.follower = canonical.NewFollower(window, p.source)
+	p.confirmed = make(map[common.Hash]struct{}, len(state.Confirmed))
+	for _, hash := range state.Confirmed {
+		p.confirmed[hash] = struct{}{}
+	}
+	p.finalized = make(map[common.Hash]struct{}, len(state.Finalized))
+	for _, hash := range state.Finalized {
+		p.finalized[hash] = struct{}{}
+	}
+	return nil
+}
+
 // HandleHead reconciles ref with the window and publishes bus events.
 //
 // Order for one update: block_reverted* → block_added* → block_confirmed* /
@@ -84,6 +132,9 @@ func (p *Pipeline) HandleHead(ctx context.Context, ref canonical.BlockRef) error
 	}
 	if update.IsEmpty() {
 		return p.publishProgress(ctx)
+	}
+	if p.metrics != nil && len(update.Reverted) > 0 {
+		p.metrics.ObserveReorg(len(update.Reverted))
 	}
 	for _, reverted := range update.Reverted {
 		delete(p.confirmed, reverted.Hash)
